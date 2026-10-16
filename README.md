@@ -134,8 +134,10 @@ engine's job, through the `agent` clause, and not the launcher's.
 
 ## What is not finished
 
-There is no tagged release, so nothing here is a stable interface yet, and the
-rule schema is still moving.
+Releases are tags of the form `vX.Y.Z`, and one installs with
+`go install github.com/scriptedworld/qwark/cmd/qwark@<tag>`, or `@latest`
+for the newest. Before `v1` nothing here is a stable interface, and the rule
+schema is still moving.
 
 Rules can name the agent a request came from, and no shipped rule does, because
 which agent types exist is not qwark's to invent. `tag` and the state it implies
