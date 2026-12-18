@@ -59,7 +59,7 @@ _verdict jig *flags:
         printf '%s\n' "$out" >&2
         exit 1
     fi
-    if grep -q '"success": *true' "$result"; then
+    if grep -q '^"success": *true' "$result"; then
         echo "pass  {{ jig }}  $result"
     else
         echo "FAIL  {{ jig }}  $result" >&2

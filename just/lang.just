@@ -21,7 +21,7 @@ rules-suite:
     mkdir -p .ephemera
     out=.ephemera/rules-suite.yaml
     go run ./cmd/qwark cases rules/testdata > "$out"
-    if grep -q '"success": *true' "$out"; then
+    if grep -q '^"success": *true' "$out"; then
         echo "pass  rules-suite  $out"
     else
         echo "FAIL  rules-suite  $out" >&2
