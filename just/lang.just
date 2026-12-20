@@ -65,6 +65,10 @@ test:
     go test ./...
     cargo test
 
+# the Rust suite alone, or the tests whose names hold a word
+test-rust *filter:
+    cargo test {{ filter }}
+
 # Coverage is judged per file, and the entry point is measured by running it,
 # never excluded, which is hard rule 5. `go test -race` needs cgo, which is why
 # CGO_ENABLED is 1 here and 0 in build.

@@ -244,6 +244,12 @@ impl Build<'_> {
             .first()
             .zip(group.last())
             .map(|(a, b)| (a.start, b.end));
+        if let Some((from, to)) = variable.filter(|_| touches && simple.pending.is_none()) {
+            let closed = self.settled.src[from..to].replace("\\\n", "");
+            if closed.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Stop::new(from, "a descriptor split from its operator"));
+            }
+        }
         let variable = variable.filter(|(from, to)| {
             let text = &self.settled.src[*from..*to];
             let name = text.strip_prefix('{').and_then(|t| t.strip_suffix('}'));
@@ -396,6 +402,9 @@ impl Build<'_> {
 
         let mut args = Vec::new();
         for word in words {
+            if args.is_empty() {
+                self.closed_up(&word)?;
+            }
             match self.assignment_in(&word)? {
                 Some(assign) if args.is_empty() => assigns.push(assign),
                 _ => args.push(word),
@@ -420,6 +429,29 @@ impl Build<'_> {
         if let Some(bracket) = brackets.find(|(at, _)| Some(*at) == first) {
             bracket.1 = true;
         }
+    }
+
+    /// Refuses a word split over lines that is a keyword or an assignment once
+    /// the shell has closed it up, which the parser takes for a program's name.
+    fn closed_up(&self, word: &Node) -> Read<()> {
+        let text = &self.settled.src[word.start..word.end];
+        if !text.contains("\\\n") {
+            return Ok(());
+        }
+        let closed = text.replace("\\\n", "");
+        let keyword = closed.as_str();
+        let keyword = matches!(keyword, "let" | "time")
+            || RESERVED.contains(&keyword)
+            || DECLARATIONS.contains(&keyword);
+        let assigns = closed.split_once('=').is_some_and(|(name, _)| {
+            let name = name.strip_suffix('+').unwrap_or(name);
+            is_name(name.split('[').next().unwrap_or_default())
+        });
+        if keyword || assigns {
+            let message = "a keyword or an assignment split over lines";
+            return Err(Stop::new(word.start, message));
+        }
+        Ok(())
     }
 
     /// A word that is an assignment, where the parser gave it as a word.
@@ -467,6 +499,7 @@ impl Build<'_> {
     fn declaration(&mut self, words: &[Node], assigns: Vec<Node>) -> Read<Node> {
         let mut args = assigns;
         for word in &words[1..] {
+            self.closed_up(word)?;
             args.push(match self.assignment_in(word)? {
                 Some(assign) => assign,
                 None => self.naked(word)?,

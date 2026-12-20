@@ -69,6 +69,74 @@ fn a_missing_node_is_a_refusal() {
     }
 }
 
+// COVERS FR-4.12 | negative
+#[test]
+fn a_block_with_no_command_in_it_is_a_refusal() {
+    // tree-sitter reads each with no error, and Bash refuses every one.
+    for src in [
+        "{ }",
+        "{ # c\n}",
+        "f() { }",
+        "if true; then fi",
+        "if true; then ls; else fi",
+        "if true; then ls; elif true; then fi",
+        "while true; do done",
+        "for x in a; do done",
+        "for ((;;)); do done",
+    ] {
+        refused(src);
+    }
+    for src in [
+        "{ ls; }",
+        "if true; then ls; elif true; then ls; else ls; fi",
+        "while true; do ls; done",
+        "case x in a) ;; esac",
+    ] {
+        assert!(parse(src).is_ok(), "{src:?}");
+    }
+}
+
+// COVERS FR-4.12 | negative
+#[test]
+fn a_test_that_is_not_one_condition_is_a_refusal() {
+    for src in [
+        "[[ - -f x && -d y ]]",
+        "[[ -f x & \n  ? ]]",
+        "[[ -f x -f x ]]",
+        "[[ -f  -f x ]]",
+        "[[ a b ]]",
+        "[[ a ==a == b* ]]",
+        "[[ a =sudo* ]]",
+        "[[ a ^b.*c$ ]]",
+    ] {
+        refused(src);
+    }
+    for src in [
+        "[[ a ]]",
+        "[[ -f x && -d y ]]",
+        "[[ ! -f x ]]",
+        "[[ ! $a == b ]]",
+        "[[ $a -eq 1 ]]",
+        "[[ a < b ]]",
+        "[[ a == b* ]]",
+        "[[ $a == \"b\"* ]]",
+        "[[ a =~ ^b.*c$ ]]",
+        "[[ ( a == b ) || -n $c ]]",
+    ] {
+        assert!(parse(src).is_ok(), "{src:?}");
+    }
+}
+
+// COVERS FR-4.12 | negative
+#[test]
+fn an_index_that_does_not_close_is_a_refusal() {
+    refused("A[AA[A[0]=");
+    refused("A[B[0]=1");
+    for src in ["a[0]=1", "a[i+1]=1", "echo ${a[0]}"] {
+        assert!(parse(src).is_ok(), "{src:?}");
+    }
+}
+
 // COVERS FR-4.20 | negative
 #[test]
 fn a_keyword_read_as_a_command_word_is_a_refusal() {
@@ -146,6 +214,98 @@ fn words_after_a_redirection_are_still_arguments() {
 fn a_word_split_over_lines_is_one_word() {
     holds("r\\\nm -r\\\nf x", &[&["r\\\nm", "-r\\\nf", "x"]]);
     holds("rm \\\n  x", &[&["rm", "x"]]);
+}
+
+// COVERS FR-4.20 | negative
+#[test]
+fn a_keyword_split_over_lines_is_not_the_name_of_a_program() {
+    // Bash closes up a continued line before it looks for keywords, so each of
+    // these is the keyword, and what it governs would go unjudged.
+    for src in [
+        "copro\\\nc rm x",
+        "copro\\\nc N rm x",
+        "tim\\\ne rm x",
+        "expor\\\nt A=1",
+        "le\\\nt x=1",
+        "i\\\nf ls",
+    ] {
+        refused(src);
+    }
+}
+
+// COVERS FR-4.26 | negative
+#[test]
+fn an_expansion_split_from_its_dollar_is_a_refusal() {
+    // Bash closes the line up first, so each of these expands, and the first
+    // and the last run what is inside.
+    for src in [
+        "echo \"$\\\n(rm x)\"",
+        "echo \"$\\\n{x}\"",
+        "echo \"a $\\\n\\\n(rm x)\"",
+        "echo ${x:-$\\\n(rm x)}",
+        "cat <<E\n$\\\n(rm x)\nE",
+    ] {
+        refused(src);
+    }
+    holds("cat <<'E'\n$\\\n(rm x)\nE", &[&["cat"]]);
+    holds("echo \"\\$\\\n(a)\"", &[&["echo", "\"\\$\\\n(a)\""]]);
+}
+
+// COVERS FR-4.26 | negative
+#[test]
+fn a_hash_that_continues_a_word_does_not_begin_a_comment() {
+    // `x\` and `#` on the next line are the one word `x#`, so what follows is
+    // more of the command and not a comment nobody runs.
+    for src in [
+        "echo x\\\n# $(rm x)",
+        "echo x\\\n\\\n# $(rm x)",
+        "r\\\n#m x ((",
+        "echo \"$(echo x\\\n# a)\"",
+    ] {
+        refused(src);
+    }
+    holds("echo x \\\n# a comment", &[&["echo", "x"]]);
+    holds("echo x\n# a comment", &[&["echo", "x"]]);
+    holds("echo x\\\\\n# a comment", &[&["echo", "x\\\\"]]);
+}
+
+// COVERS FR-5.1 | negative
+#[test]
+fn a_descriptor_split_from_its_operator_is_a_refusal() {
+    for src in ["rm x 2\\\n> f", "2\\\n>\\\nA=1", "rm x 1\\\n0< f"] {
+        refused(src);
+    }
+    holds("rm x 2 \\\n> f", &[&["rm", "x", "2"]]);
+    holds("rm a2\\\n> f", &[&["rm", "a2"]]);
+}
+
+// COVERS FR-4.12 | negative
+#[test]
+fn a_separator_on_a_line_of_its_own_is_a_refusal() {
+    for src in ["ls\n;", "ls\n; ls", "ls\n& ls", " \\\\\n\\\n; "] {
+        refused(src);
+    }
+    holds("ls \\\n; ls", &[&["ls"], &["ls"]]);
+}
+
+// COVERS FR-5.1 | negative
+#[test]
+fn an_assignment_split_over_lines_is_not_the_name_of_a_program() {
+    for src in ["A\\\n=1 rm x", "A\\\nB=1 rm x", "A+\\\n=1 rm x"] {
+        if let Ok(parsed) = parse(src) {
+            assert_eq!(commands(&parsed), [["rm", "x"]], "{src:?}");
+        }
+    }
+}
+
+// COVERS FR-4.26 | regression
+#[test]
+fn a_here_document_may_hold_any_character() {
+    holds("cat <<E\n\u{e9} \u{2014} \u{1f600}\nE", &[&["cat"]]);
+    holds(
+        "cat <<E\n\u{e9}$(rm x)\u{e9}\\\u{e9}\nE",
+        &[&["cat"], &["rm", "x"]],
+    );
 }
 
 // COVERS FR-2.5 | regression

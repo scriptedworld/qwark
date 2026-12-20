@@ -7,7 +7,9 @@ use super::build::{Build, children, file, unmodelled};
 use super::node::{Kind, Node};
 use super::settle::Ts;
 use super::simple::redirections_alone;
-use super::source::{Inside, Read, Stop, expansion_end, literal, parameter, quote_ends};
+use super::source::{
+    Inside, Read, SPLIT_DOLLAR, Stop, expansion_end, literal, parameter, quote_ends,
+};
 
 /// The kinds of node that are not literal text inside a word.
 const EXPANDS: &[&str] = &[
@@ -26,6 +28,14 @@ const EXPANDS: &[&str] = &[
 const WORD_OPERATORS: &[&str] = &[
     ":-", ":=", ":+", ":?", "##", "%%", "^^", ",,", "-", "=", "+", "?", "#", "%", "^", ",", "@",
 ];
+
+/// What `[[ … ]]` compares two words with.
+const TEST_COMPARISONS: &[&str] = &[
+    "=", "==", "!=", "=~", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef",
+];
+
+/// The letters of what `[[ … ]]` asks of one word.
+const TEST_LETTERS: &str = "abcdefghknoprstuvwxzGLNORS";
 
 impl Build<'_> {
     /// Where a node is, without the blanks before it. Inside quotes the
@@ -258,7 +268,17 @@ impl Build<'_> {
         };
         let (from, to) = (subscript.start_byte() + open + 1, subscript.end_byte() - 1);
         let word = self.braced_word(subscript, from, to)?;
-        word.ok_or_else(|| Stop::new(from, "an empty index"))
+        let word = word.ok_or_else(|| Stop::new(from, "an empty index"))?;
+        let literal = word.children.iter().filter(|p| p.kind == Kind::Lit);
+        let (mut opened, mut closed) = (0, 0);
+        for part in literal {
+            opened += part.value.matches('[').count();
+            closed += part.value.matches(']').count();
+        }
+        if opened != closed {
+            return Err(Stop::new(from, "an index whose brackets do not pair"));
+        }
+        Ok(word)
     }
 
     fn substitution(&mut self, node: Ts<'_>) -> Read<Node> {
@@ -299,18 +319,23 @@ impl Build<'_> {
         let mut from = body;
         let mut at = body;
         while !quoted && at < last.0 {
-            let next = src[at + 1..last.0].chars().next().unwrap_or('\n');
-            match src.as_bytes()[at] {
-                b'\\' => at += 1 + next.len_utf8(),
-                b'`' => {
+            let mut ahead = src[at..last.0].chars();
+            let Some(here) = ahead.next() else { break };
+            let next = ahead.next().unwrap_or('\n');
+            match here {
+                '\\' => at += 1 + next.len_utf8(),
+                '`' => {
                     let end = self.expand_at(&mut word, from, at, last.0)?;
                     (from, at) = (end, end);
                 }
-                b'$' if next.is_ascii_alphanumeric() || "_@*#?$!-({[".contains(next) => {
+                '$' if next.is_ascii_alphanumeric() || "_@*#?$!-({[".contains(next) => {
                     let end = self.expand_at(&mut word, from, at, last.0)?;
                     (from, at) = (end, end);
                 }
-                _ => at += 1,
+                '$' if src[at..last.0].starts_with(SPLIT_DOLLAR) => {
+                    return Err(Stop::new(at, "a `$` split from what it expands"));
+                }
+                _ => at += here.len_utf8(),
             }
         }
         let value = &src[from..last.0];
@@ -427,12 +452,27 @@ impl Build<'_> {
             ("binary_expression", [left, op, right @ ..]) => {
                 let left = self.test_operand(&[*left], whole)?;
                 let right = self.test_operand(right, whole)?;
-                let op = self.settled.src[op.byte_range()].trim().to_owned();
-                Ok(binary(Kind::BinaryTest, left, &op, right))
+                let (op, spaced) = self.test_operator(*op);
+                let joins = matches!(op, "&&" | "||");
+                let compares = TEST_COMPARISONS.contains(&op)
+                    && (spaced || matches!(op, "<" | ">"))
+                    && (is_word(&left) || is_negated_word(&left))
+                    && is_word(&right);
+                if !(joins || compares) {
+                    return Err(Stop::new(start, "a test that is not one condition"));
+                }
+                Ok(binary(Kind::BinaryTest, left, op, right))
             }
             ("unary_expression", [op, operand]) => {
                 let inside = vec![self.test_operand(&[*operand], whole)?];
-                let op = match self.settled.src[op.byte_range()].trim() {
+                let (op, _) = self.test_operator(*op);
+                let asks = op.strip_prefix('-').is_some_and(|letter| {
+                    letter.len() == 1 && TEST_LETTERS.contains(letter) && is_word(&inside[0])
+                });
+                if !(op == "!" || asks) {
+                    return Err(Stop::new(start, "a test that is not one condition"));
+                }
+                let op = match op {
                     "-a" => "-e",
                     "-h" => "-L",
                     other => other,
@@ -445,6 +485,18 @@ impl Build<'_> {
             }
             _ => self.pattern(nodes)?.map_or_else(|| unmodelled(whole), Ok),
         }
+    }
+
+    /// The operator of a test, and whether it stands apart from both sides. The
+    /// parser reads a test by the rules of arithmetic, where it need not.
+    fn test_operator(&self, node: Ts<'_>) -> (&str, bool) {
+        let text = &self.settled.src[node.byte_range()];
+        let start = node.end_byte() - text.trim_start().len();
+        let op = text.trim();
+        let blank = [' ', '\t', '\n'];
+        let before = self.settled.src[..start].ends_with(blank);
+        let after = self.settled.src[start + op.len()..].starts_with(blank);
+        (op, before && after)
     }
 
     /// A word that may be a pattern, as a `case` arm or a test may hold.
@@ -464,6 +516,15 @@ impl Build<'_> {
         let span = span.map(|(first, last)| (first.start, last.end));
         Ok(span.map(|(start, end)| Node::new(Kind::Word, start, end).with(parts)))
     }
+}
+
+fn is_word(node: &Node) -> bool {
+    node.kind == Kind::Word
+}
+
+/// `! a`, which the parser binds tighter than the comparison after it.
+fn is_negated_word(node: &Node) -> bool {
+    node.kind == Kind::UnaryTest && node.op == "!" && node.children.iter().all(is_word)
 }
 
 /// The only child of a node that has one.

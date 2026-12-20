@@ -34,6 +34,9 @@ only when all of these hold, and is refused otherwise:
 - every literal holds nothing the shell would act on, checked against the text
   by code that does not use the grammar;
 - a quoted run ends at its first closing quote, and a comment begins a word;
+- a block holds a command, a `[[ … ]]` is one condition made with Bash's own
+  operators, and the brackets of an index pair. The grammar is looser than Bash
+  on all three and marks none of them as an error;
 - the text is UTF-8 with no control character but tab and newline;
 - it is read within two seconds, and nests no deeper than 150 nodes.
 

@@ -70,6 +70,24 @@ pub(super) fn joined(text: &str, from: usize, to: usize) -> bool {
     gap.is_some_and(|gap| gap.chunks(2).all(|pair| pair == b"\\\n"))
 }
 
+/// Whether a `#` at `at` begins a word, and with it a comment. A continued line
+/// is no gap: after `x\`, a `#` on the next line is more of the same word.
+pub(super) fn begins_word(text: &[u8], mut at: usize) -> bool {
+    while let Some(line) = text[..at].strip_suffix(b"\n") {
+        let slashes = line.iter().rev().take_while(|b| **b == b'\\').count();
+        if slashes % 2 == 0 {
+            break;
+        }
+        at -= 2;
+    }
+    let before = at.checked_sub(1).map(|i| text[i]);
+    before.is_none_or(|b| b" \t\n;&|()".contains(&b))
+}
+
+/// A `$` at the end of a continued line. The shell closes the line up before it
+/// looks for an expansion, so what begins the next line may be one.
+pub(super) const SPLIT_DOLLAR: &str = "$\\\n";
+
 /// The value of literal text, with continued lines closed up, or a refusal
 /// where it holds anything the shell would not take literally there.
 pub(super) fn literal(src: &str, from: usize, to: usize, inside: Inside) -> Read<String> {
@@ -79,6 +97,9 @@ pub(super) fn literal(src: &str, from: usize, to: usize, inside: Inside) -> Read
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         let next = chars.peek().map(|(_, n)| *n);
+        if text[at..].starts_with(SPLIT_DOLLAR) {
+            return Err(Stop::new(from + at, "a `$` split from what it expands"));
+        }
         if c == '\\' {
             chars.next();
         } else if active(c, next, inside) {
@@ -219,8 +240,7 @@ impl Scan<'_> {
     }
 
     fn begins_word(&self) -> bool {
-        let before = self.at.checked_sub(2).map(|i| self.bytes[i]);
-        self.open.last() != Some(&b'}') && before.is_none_or(|b| b" \t\n;&|()".contains(&b))
+        self.open.last() != Some(&b'}') && begins_word(self.bytes, self.at - 1)
     }
 
     fn skip_comment(&mut self) {

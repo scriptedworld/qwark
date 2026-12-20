@@ -81,7 +81,10 @@ impl Build<'_> {
             match node.kind() {
                 "comment" => found.push(comment(*node)),
                 "\n" => open = None,
-                ";" | "&" if open.take().is_some() => end_statement(&mut found, *node),
+                ";" | "&" if self.on_its_line(open, node.start_byte()) => {
+                    open = None;
+                    end_statement(&mut found, *node);
+                }
                 ";" | "&" => return Err(Stop::new(node.start_byte(), "nothing to end here")),
                 _ => {
                     self.separated(open, node.start_byte())?;
@@ -91,6 +94,21 @@ impl Build<'_> {
             }
         }
         Ok(found)
+    }
+
+    /// Whether a statement is open and what ends it stands on the same line.
+    fn on_its_line(&self, open: Option<usize>, start: usize) -> bool {
+        open.is_some_and(|end| blank(&self.settled.text, end, start, false))
+    }
+
+    /// The statements of a block, which Bash will not have empty. The parser
+    /// takes `{ }` and `then fi` without a murmur.
+    fn filled(&mut self, nodes: &[Ts<'_>], at: usize) -> Read<Vec<Node>> {
+        let inside = self.list(nodes)?;
+        if !inside.iter().any(|n| n.kind == Kind::Stmt) {
+            return Err(Stop::new(at, "a block with no command in it"));
+        }
+        Ok(inside)
     }
 
     /// Two statements with nothing between them have to be on two lines.
@@ -176,7 +194,7 @@ impl Build<'_> {
         if kind == Kind::Block && !opened.is_some_and(|b| b" \t\n\\".contains(b)) {
             return Err(Stop::new(node.start_byte(), "`{` that is part of a word"));
         }
-        let inside = self.list(inner(&children(node)))?;
+        let inside = self.filled(inner(&children(node)), node.start_byte())?;
         let group = Node::new(kind, node.start_byte(), node.end_byte());
         Ok(statement_of(group.with(inside)))
     }
@@ -320,7 +338,7 @@ impl Build<'_> {
         let start = parts.first().map_or(0, Ts::start_byte);
         let mut inside = Vec::new();
         for half in parts[1..].split(|p| p.kind() == "then") {
-            inside.extend(self.list(half)?);
+            inside.extend(self.filled(half, start)?);
         }
         inside.extend(rest);
         Ok(Node::new(Kind::IfClause, start, end).with(inside))
@@ -330,7 +348,7 @@ impl Build<'_> {
         let Some((body, condition)) = parts[1..].split_last() else {
             return unmodelled(node);
         };
-        let mut inside = self.list(condition)?;
+        let mut inside = self.filled(condition, node.start_byte())?;
         inside.extend(self.body(*body)?);
         let clause = Node::new(Kind::WhileClause, node.start_byte(), node.end_byte());
         Ok(statement_of(clause.with(inside)))
@@ -339,7 +357,9 @@ impl Build<'_> {
     /// `do … done`, or the braces a counting loop may have instead.
     fn body(&mut self, node: Ts<'_>) -> Read<Vec<Node>> {
         match node.kind() {
-            "do_group" | "compound_statement" => self.list(inner(&children(node))),
+            "do_group" | "compound_statement" => {
+                self.filled(inner(&children(node)), node.start_byte())
+            }
             _ => unmodelled(node),
         }
     }

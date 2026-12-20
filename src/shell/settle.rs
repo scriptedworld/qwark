@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tree_sitter::{ParseOptions, ParseState, Parser, Tree};
 
 use super::node::Kind;
-use super::source::{Read, Stop, blank, line_end};
+use super::source::{Read, Stop, begins_word, blank, line_end};
 
 /// The parser's node, as this module and its siblings call it.
 pub(super) type Ts<'t> = tree_sitter::Node<'t>;
@@ -393,7 +393,7 @@ pub(super) fn accounted(tree: &Tree, settled: &Settled<'_>) -> Read<()> {
         if !blank(text, covered, start, true) {
             return Err(Stop::new(covered, "text left over"));
         }
-        if node.kind() == "comment" && !begins_comment(text, start) {
+        if node.kind() == "comment" && !begins_word(text.as_bytes(), start) {
             return Err(Stop::new(start, "`#` inside a word read as a comment"));
         }
         covered = end.max(covered);
@@ -411,11 +411,6 @@ pub(super) fn accounted(tree: &Tree, settled: &Settled<'_>) -> Read<()> {
 /// Whether what reads this kind of node checks every byte of it.
 fn checks_itself(kind: &str) -> bool {
     matches!(kind, "string" | "expansion" | "translated_string")
-}
-
-fn begins_comment(text: &str, at: usize) -> bool {
-    let before = at.checked_sub(1).map(|i| text.as_bytes()[i]);
-    before.is_none_or(|b| b" \t\n;&|()".contains(&b))
 }
 
 fn unsure(node: Ts<'_>, text: &str) -> Stop {
