@@ -34,8 +34,11 @@ const TEST_COMPARISONS: &[&str] = &[
     "=", "==", "!=", "=~", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef",
 ];
 
-/// The letters of what `[[ … ]]` asks of one word.
-const TEST_LETTERS: &str = "abcdefghknoprstuvwxzGLNORS";
+/// What `[[ … ]]` asks of one word.
+const TEST_QUESTIONS: &[&str] = &[
+    "-a", "-b", "-c", "-d", "-e", "-f", "-g", "-h", "-k", "-n", "-o", "-p", "-r", "-s", "-t", "-u",
+    "-v", "-w", "-x", "-z", "-G", "-L", "-N", "-O", "-R", "-S",
+];
 
 impl Build<'_> {
     /// Where a node is, without the blanks before it. Inside quotes the
@@ -466,9 +469,7 @@ impl Build<'_> {
             ("unary_expression", [op, operand]) => {
                 let inside = vec![self.test_operand(&[*operand], whole)?];
                 let (op, _) = self.test_operator(*op);
-                let asks = op.strip_prefix('-').is_some_and(|letter| {
-                    letter.len() == 1 && TEST_LETTERS.contains(letter) && is_word(&inside[0])
-                });
+                let asks = TEST_QUESTIONS.contains(&op) && is_word(&inside[0]);
                 if !(op == "!" || asks) {
                     return Err(Stop::new(start, "a test that is not one condition"));
                 }

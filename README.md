@@ -62,11 +62,11 @@ recognise is treated as a denial.
 
 ## Try it
 
-    go build -o bin/qwark ./cmd/qwark
+    cargo build --release --locked
 
-    bin/qwark judge rules -- git push --force origin main
-    bin/qwark ast "rm -rf ./build && echo done"
-    bin/qwark facts "ls | wc -l"
+    target/release/qwark judge rules -- git push --force origin main
+    target/release/qwark ast "rm -rf ./build && echo done"
+    target/release/qwark facts "ls | wc -l"
 
 `judge` takes the same rule paths and the same request fields the hook does, so
 a rule can be exercised as the caller that will meet it before it is the reason
@@ -89,7 +89,7 @@ with `judge` everything before `--` is a rule path.
 Build the binary, copy the rule set somewhere the registration can name, and
 merge `install/settings-fragment.json` into `settings.json`.
 
-    go build -o bin/qwark ./cmd/qwark
+    just install
     install -d ~/.config/qwark/rules
     install -m 0644 rules/*.toml ~/.config/qwark/rules/
 
@@ -135,8 +135,8 @@ engine's job, through the `agent` clause, and not the launcher's.
 ## What is not finished
 
 Releases are tags of the form `vX.Y.Z`, and one installs with
-`go install github.com/scriptedworld/qwark/cmd/qwark@<tag>`, or `@latest`
-for the newest. Before `v1` nothing here is a stable interface, and the rule
+`cargo install --locked --git https://github.com/scriptedworld/qwark --tag <tag>`.
+Before `v1` nothing here is a stable interface, and the rule
 schema is still moving.
 
 Rules can name the agent a request came from, and no shipped rule does, because
@@ -169,7 +169,7 @@ the shapes a rule takes and which one fits a given intent.
 ## Building
 
 `just --list` is the whole interface, and `just build` and `just test` are the
-two you want. They wrap `go build -o bin/qwark ./cmd/qwark` and `go test ./...`,
+two you want. They wrap `cargo build --release --locked` and `cargo test`,
 which is what a clone can run on its own. The full quality gate needs two
 sibling checkouts, neither on a package registry:
 

@@ -4,10 +4,9 @@ A `PreToolUse` hook for Claude Code that decides whether a proposed Bash command
 may run. It takes the tool call on stdin, parses the command the way a shell
 would, judges it against declared rules, and answers with a decision.
 
-**The Go build is the one in service.** A rewrite in Rust on tree-sitter-bash
-stands beside it and replaces nothing yet:
-`docs/DECISIONS/rust-on-tree-sitter-bash.md` says why, how each form is mapped
-and where the two differ. The shape of the new rule set is
+It is written in Rust and reads commands with tree-sitter-bash.
+`docs/DECISIONS/rust-on-tree-sitter-bash.md` says why, how each form is mapped,
+and how it was held to the Go build it replaced. The shape of the new rule set is
 `docs/PROPOSALS/a-tree-of-declared-commands.md` and
 `docs/PROPOSALS/the-format-for-phases-one-and-two.md`. Read those before
 building anything new here, and read this file for anything that runs now.
@@ -36,21 +35,20 @@ not the work itself.
 
 ## Layout
 
-    cmd/qwark/          the entry point, one statement
-    internal/shell/     parse as Bash; gather every fact in one walk
-    internal/command/   ordinals, escape resolution, option decomposition
-    internal/rules/     TOML loading, validation, ownership, the evaluator
-    internal/gate/      the join: a rule set and a request become a decision
-    internal/hook/      the PreToolUse contract; every path ends in a decision
-    internal/cli/       ast, facts, rules, judge, hook
-    internal/reach/     blast-radius containment
-    internal/repo/      which branch is checked out, without running git
-    internal/audit/     the decision log, one JSON object per line
-    src/                the Rust build, the same parts under the same names
-    tests/qwark/        its tests, one module to a part
+    src/main.rs         the entry point, one statement
+    src/shell/          parse as Bash; gather every fact in one walk
+    src/command/        ordinals, escape resolution, option decomposition
+    src/rules/          TOML loading, validation, the evaluator
+    src/gate.rs         the join: a rule set and a request become a decision
+    src/hook.rs         the PreToolUse contract; every path ends in a decision
+    src/cli.rs          ast, facts, rules, judge, hook
+    src/reach.rs        blast-radius containment
+    src/repo.rs         which branch is checked out, without running git
+    src/audit.rs        the decision log, one JSON object per line
+    src/suite.rs        the shipped rules against their cases
+    tests/qwark/        the tests, one module to a part
     rules/              the shipped rule set, in five files plus declarations
     install/            the settings fragment that registers the hook
-    scripts/            what the gate needs and a jig cannot carry generically
     docs/               this file, and one file per decision, lesson, pattern
 
 `REQUIREMENTS.md` and `SUPPRESSIONS` are deliberately single files at the root,
@@ -62,11 +60,11 @@ and not directories. *The split is pending* below says why.
 
 The gate runs through `bolt`, a quality-gate runner that executes a named jig
 against a directory and writes a result file. It is a separate and unpublished
-project, so a clone with no siblings runs `go test ./...` and reviews the rest.
+project, so a clone with no siblings runs `cargo test` and reviews the rest.
 
-Four jigs: common-quality, go-std-quality, rust-std-quality and secrets. After
-them both builds judge the rule cases, and `just compare` holds the Rust build
-to the Go one. Every part runs whatever the one before it said, and the recipe
+Three jigs: common-quality, rust-std-quality and secrets. After them the shipped
+rules are judged against their cases. Every part runs whatever the one before it
+said, and the recipe
 fails if any did. Each verdict is read out of `result.yaml`, so a green line is
 a quoted artifact and not an exit status.
 
@@ -108,25 +106,8 @@ The composition is one jig per run, not an overlay. The CLI is
 `-c a -c b` form. How the two quality jigs should compose is unsettled, and it is a
 question for the tooling, not for this repository.
 
-`bolt.qwark.yaml` is retired, not ported. It carried exactly one task,
-`entrypoint`, and that is now the shared jig's placeholder filled by the
-definitions file below, so porting it would have restated something already
-homed, and the CLI has no overlay to port it to.
-
-**`main()` is measured, not excluded.** Hard rule 5. The shared jig leaves an
-`entrypoint` placeholder defaulting to `true`; qwark fills it from
-`bolt.go-std-quality.definitions.yaml` with `scripts/cover-entrypoint.sh`, which
-builds with `go build -cover`, runs `qwark help`, and converts the profile for
-the adapter to merge. A placeholder is one argument and is shell-quoted, which
-is why the chain lives in a script and not in the value.
-
-`main()` is measured only when the definitions are passed, which is why
-`checks` in `just/lang.just` calls
-`just _verdict go-std-quality --definitions go-std-quality`. Without the flag
-the placeholder stays `true`, the entry point never runs, and
-`cmd/qwark/main.go` reports 0.0% against the floor. Both directions are
-checkable: `just _verdict go-std-quality` on its own still fails there. The fix
-for that failure is to supply the value, never to exempt the file.
+**`main()` is measured, not excluded.** Hard rule 5. `tests/qwark/binary.rs` runs
+the built binary, and the coverage the jig reads includes what that run reached.
 
 The secrets jig passes. It takes a `.secrets.baseline` when one exists and scans
 `git ls-files` when none does, so this tree needs no baseline. The recipe is
@@ -153,10 +134,6 @@ would encode where the sibling happens to sit, and in a built image the same
 files arrive from the layer beneath, so a committed copy would be a third
 statement of one thing.
 
-`bolt.go-std-quality.definitions.yaml` and `scripts/` are tracked, because the
-placeholder values and the script they name are this project's own content,
-and are the part a shared definition must never carry.
-
 ### The split is pending, and this is why
 
 `test-traceability.py --requirements <DIR>` dies with an unhandled
@@ -169,7 +146,7 @@ splitting a gated file into a directory turns a passing task into a crashing one
 layout already.
 
 `docs/MOCKS/` is absent because nothing is mocked, and `SUPPRESSIONS` carries no
-pragmas: `grep -rn 'nolint\|#nosec' --include='*.go' .` returns nothing.
+pragmas: `grep -rnE '#!?\[(allow|expect)' src tests` returns nothing.
 
 ## The chain, and how it is enforced
 
@@ -191,11 +168,10 @@ checker holds only settled requirements to one.
 
 ## Conventions particular to this repository
 
-- Tests live in an external test package (`package foo_test`), exercising the
-  public API. `testpackage` enforces it.
-- Tests are held to the same bar as the code. No exemption from `funlen`,
-  `dupl`, `mnd` or the complexity gate. A table that has outgrown the length limit
-  wants splitting into several.
+- Tests live in `tests/qwark/`, exercising the public API.
+- Tests are held to the same bar as the code. No exemption from the length or
+  complexity limits. A table that has outgrown the length limit wants splitting
+  into several.
 - Doc comments say why. The what is in the code underneath them.
 - No path reaches outside this directory except the jigs, which are
   configuration and not code.

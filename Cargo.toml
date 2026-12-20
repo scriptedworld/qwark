@@ -5,8 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
-# The Go build is the one in service. This package sits beside it and its
-# binary stays under target/: no recipe copies it anywhere.
+# `just install` copies the release binary to bin/qwark, which is the live gate.
 
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }

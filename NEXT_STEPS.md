@@ -39,18 +39,18 @@ refuses to let an agent write: `/Justfile` is in the `task-definition` group of
 registration, which is the half a rule cannot enforce. Whether the shared half
 should be a symlink instead of a copy is open, below.
 
-- `internal/shell`: parse as Bash, gather every fact in one walk, and record the
+- `src/shell`: parse as Bash, gather every fact in one walk, and record the
   parser's own vocabularies (node types, operators, statement flags).
-- `internal/command`: ordinals, escape resolution, option decomposition against a
+- `src/command`: ordinals, escape resolution, option decomposition against a
   declared table.
-- `internal/rules`: TOML loading, validation, ownership checking, and the
+- `src/rules`: TOML loading, validation, ownership checking, and the
   evaluator.
-- `internal/hook`: the PreToolUse contract, and the guarantee that every path ends
+- `src/hook.rs`: the PreToolUse contract, and the guarantee that every path ends
   in a decision or exit 2.
-- `internal/reach`, `internal/repo`: blast-radius containment, and the branch read
+- `src/reach.rs`, `src/repo.rs`: blast-radius containment, and the branch read
   without running git.
-- `internal/cli`: `ast`, `facts`, `rules`, `judge`, `hook`.
-- `internal/gate`: the join, where a rule set and a request become a decision.
+- `src/cli.rs`: `ast`, `facts`, `rules`, `judge`, `hook`.
+- `src/gate.rs`: the join, where a rule set and a request become a decision.
 - `rules/`: the shipped rule set, in several files plus one declaration. Read the
   counts out of `./bin/qwark rules rules/` and not from here.
 
@@ -490,9 +490,9 @@ layers*.
   instead of deferring it, and it is also a caution about qwark's own
   measurements: any finding here derived from a recursive `grep` did not see a
   gitignored file.
-- The `[shell]` policy is parsed and never consulted. `ShellPolicy.Verify`
-  is defined at `internal/rules/shell.go:78` and called from nothing but
-  `shell_test.go`, and no code reads `SHELL` from the environment. So FR-1.5,
+- The `[shell]` policy is parsed and never consulted. `ShellPolicy::verify`
+  is defined at `src/rules/policy.rs` and called from nothing but
+  `tests/qwark/places.rs`, and no code reads `SHELL` from the environment. So FR-1.5,
   FR-1.7, FR-1.8, FR-1.9 and FR-1.10 describe a check with no caller, while
   `01-structure.toml` declares `allow = ["/bin/bash", "/usr/bin/bash"]` and
   reads as though bash were enforced. The task tracker holds the filing, along

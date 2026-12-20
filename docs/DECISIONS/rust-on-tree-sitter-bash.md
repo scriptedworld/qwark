@@ -5,8 +5,10 @@ tree-sitter-bash grammar. This overrides `go-because-of-os-root.md` and the
 conclusion of `what-the-two-parsers-actually-give.md`, whose measurements were
 the list of what to look out for.
 
-**The Go build is still in service.** Nothing is switched over. The Rust binary
-stays under `target/`, and no recipe copies it anywhere.
+**The Rust build replaced the Go one, whose source is deleted.** What follows
+about the Go build is what this one was held to before the switch. The last
+commit with the Go source and the comparison tools is the parent of the one that
+removed them.
 
     tree-sitter       0.27.2     both held to the exact version in Cargo.toml:
     tree-sitter-bash  0.25.1     a new one is a change of parser
@@ -73,10 +75,19 @@ rule.
 
 ## Where the two differ
 
-`scripts/compare-builds.py`, run by `just compare`, gives both builds the same
-payloads and compares the exit status, the decision, the reason word for word and
-what each writes to its log. Nothing the Go build refuses is let through, and no
-command both can read gets a different verdict or a different reason.
+`scripts/compare-builds.py` gave both builds the same payloads and compared the
+exit status, the decision, the reason word for word and what each wrote to its
+log. Over the shipped cases, a list of awkward commands and 6,000 real ones,
+nothing the Go build refused was let through.
+
+Random commands found what those did not. Bash closes up a continued line before
+it looks for keywords, expansions and comments, and a command behind one could go
+unjudged. Two such shapes got past the Go build as well, so comparing the two
+could not show them: judging a split command against the same command closed up
+did. Both are refused here: a `$` at the end of a continued line, and a `#` that
+continues a word.
+
+`let x | f` is a pipe, as Bash has it, where the Go build read arithmetic.
 
 What the Rust build refuses and the Go build allows, under rules that do not
 refuse it for something else:
@@ -113,7 +124,7 @@ Outside the parser:
 ## What a call costs
 
 One whole hook call with the live rule set: start, load the rules, judge, record,
-answer. `scripts/measure-hook.py` takes these from release builds pinned to one
+answer. `scripts/measure-hook.py` took these from release builds pinned to one
 processor and taking turns, 300 calls each.
 
 | | Go | Rust |

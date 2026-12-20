@@ -2,11 +2,11 @@
 
 ## Building and testing
 
-Go 1.26.6 or newer, which is what `go.mod` requires. Nothing else is needed to
-build or to run the suite.
+A stable Rust toolchain and a C compiler, which the Bash grammar is built with.
+Nothing else is needed to build or to run the suite.
 
-    go build -o bin/qwark ./cmd/qwark
-    go test ./...
+    cargo build --release --locked
+    cargo test
 
 `just build` and `just test` are the same two commands. `just --list` prints the
 whole interface.
@@ -15,7 +15,7 @@ whole interface.
 gate through `bolt`, and the jig definitions, adapters and checker scripts
 arrive as symlinks into a sibling checkout, not as files in this tree. They are gitignored, because committing a copy would make a second
 statement of one thing that is free to drift. Neither `bolt` nor those
-definitions is published yet, so `go test ./...` is the gate an outside
+definitions is published yet, so `cargo test` is the gate an outside
 contributor can run, and a change is reviewed against the rest.
 
 ## What a change has to carry
@@ -45,8 +45,7 @@ and they are repointed or removed in the same change.
 
 ## Conventions particular to this repository
 
-Tests live in an external test package, `package foo_test`, and exercise the
-public API. The `testpackage` linter enforces it.
+Tests live in `tests/qwark/`, one module to a part, and exercise the public API.
 
 Tests are held to the same bar as the code, with no exemption from the length,
 duplication or complexity limits. A table that has outgrown the length limit
@@ -54,8 +53,8 @@ wants splitting into several.
 
 Doc comments say why. The what is in the code underneath them.
 
-Command functionality does not live in `main.go`. The entry point is one
-statement; everything it needs is in `internal/cli`.
+Command functionality does not live in `main.rs`. The entry point is one
+statement; everything it needs is in `src/cli.rs`.
 
 **Never add a suppression pragma.** `SUPPRESSIONS` is the register, and it is
 currently empty. The gate compares it against the source in both directions and
