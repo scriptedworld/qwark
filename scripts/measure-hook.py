@@ -8,11 +8,14 @@ one payload, judges it, records it and answers. Both builds run on one CPU and
 take turns, so whatever else the machine does falls on both. Each writes its log
 to a directory that is thrown away.
 
-Time and peak memory come from the kernel's account of each process. The
+Time comes from the kernel's account of each process. Peak memory comes from
+/usr/bin/time, which is small: the kernel counts what starts a process towards
+that process's peak, and this interpreter is larger than either build. The
 instructions come from `perf stat`, in runs of their own, since perf's own start
 would otherwise be in the time. Where perf cannot be used they are left out.
 
-The load is read first, and nothing is measured on a busy machine.
+The load is read first, and nothing is measured where it is over --busy. It is
+kept with the result, before and after.
 """
 
 import argparse
@@ -29,7 +32,6 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "rules" / "testdata" / "live"
-BUSY = 1.0
 COMMANDS = {
     "plain": "git status",
     "refused": "cat $HOME/x > y",
@@ -42,8 +44,8 @@ def rules() -> list[str]:
     return [os.path.normpath(LIVE / line) for line in lines if line and not line.startswith("#")]
 
 
-def once(argv: list[str], payload: bytes, env: dict[str, str]) -> tuple[float, float, int]:
-    """Wall and processor time in milliseconds, and peak memory in KiB."""
+def once(argv: list[str], payload: bytes, env: dict[str, str]) -> tuple[float, float]:
+    """Wall and processor time in milliseconds."""
     with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as out:
         stdin.write(payload)
         stdin.seek(0)
@@ -57,7 +59,19 @@ def once(argv: list[str], payload: bytes, env: dict[str, str]) -> tuple[float, f
         wall = (time.perf_counter_ns() - began) / 1e6
         if os.waitstatus_to_exitcode(status) != 0:
             raise SystemExit(f"{argv[0]} exited {os.waitstatus_to_exitcode(status)}")
-    return wall, (used.ru_utime + used.ru_stime) * 1e3, used.ru_maxrss
+    return wall, (used.ru_utime + used.ru_stime) * 1e3
+
+
+def peak(argv: list[str], payload: bytes, env: dict[str, str], runs: int) -> int:
+    """The peak memory of one call in KiB."""
+    peaks = []
+    for _ in range(runs):
+        done = subprocess.run(
+            ["/usr/bin/time", "-f", "%M", *argv],
+            input=payload, capture_output=True, env=env, check=True,
+        )
+        peaks.append(int(done.stderr.split()[-1]))
+    return round(statistics.median(peaks))
 
 
 def instructions(argv: list[str], payload: bytes, env: dict[str, str], runs: int) -> int | None:
@@ -79,13 +93,12 @@ def instructions(argv: list[str], payload: bytes, env: dict[str, str], runs: int
     return round(statistics.median(counted))
 
 
-def summary(samples: list[tuple[float, float, int]]) -> dict[str, float]:
+def summary(samples: list[tuple[float, float]]) -> dict[str, float]:
     walls = sorted(s[0] for s in samples)
     return {
         "wall_ms_median": round(statistics.median(walls), 3),
         "wall_ms_p95": round(walls[int(len(walls) * 0.95)], 3),
         "cpu_ms_mean": round(statistics.mean(s[1] for s in samples), 3),
-        "peak_kib_median": round(statistics.median(s[2] for s in samples)),
     }
 
 
@@ -95,11 +108,12 @@ def main() -> int:
     parser.add_argument("--new", type=Path, required=True)
     parser.add_argument("--runs", type=int, default=300)
     parser.add_argument("--cpu", type=int, default=4)
+    parser.add_argument("--busy", type=float, default=1.0)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
 
     before = os.getloadavg()
-    if before[0] > BUSY:
+    if before[0] > args.busy:
         print(f"not measured: the load is {before[0]:.2f}", file=sys.stderr)
         return 1
     os.sched_setaffinity(0, {args.cpu})
@@ -112,13 +126,14 @@ def main() -> int:
             call = {"tool_name": "Bash", "cwd": "/srv/project", "tool_input": {"command": command}}
             payload = json.dumps(call).encode()
             argv = {name: [str(build), "hook", *rules()] for name, build in builds.items()}
-            samples: dict[str, list[tuple[float, float, int]]] = {"old": [], "new": []}
+            samples: dict[str, list[tuple[float, float]]] = {"old": [], "new": []}
             for _ in range(args.runs):
                 for name in builds:
                     samples[name].append(once(argv[name], payload, env))
             result[label] = {
                 name: {
                     **summary(samples[name]),
+                    "peak_kib": peak(argv[name], payload, env, 15),
                     "instructions": instructions(argv[name], payload, env, 15),
                 }
                 for name in builds

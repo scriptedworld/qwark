@@ -1,5 +1,9 @@
 # What the two parsers actually give
 
+**Its conclusion is overridden by `rust-on-tree-sitter-bash.md`**, which chooses
+tree-sitter-bash and says how each form below is mapped. The measurements stand,
+and they are where that mapping started.
+
 A Rust rewrite on tree-sitter-bash would rest on that parser building a better
 and more specific tree for judging a command. This record measures it.
 

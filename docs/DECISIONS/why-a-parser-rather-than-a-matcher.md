@@ -17,13 +17,11 @@ So the gate works on structure. `mvdan.cc/sh/v3/syntax` gives a typed tree, need
 no cgo, and round-trips.
 
 Round-tripping is not a property this gate uses: it judges a command and never
-writes one back out. No-cgo holds for as long as qwark is Go, and it stays Go;
-`go-because-of-os-root.md` says why.
+writes one back out. No-cgo matters only inside a Go program.
 
-tree-sitter-bash is the alternative. `what-the-two-parsers-actually-give.md`
-measures the two parsers against each other: tree-sitter-bash does not build a
-better tree for what qwark judges, and is worse in three places that carry deny
-rules.
+The Rust build reads with tree-sitter-bash. `rust-on-tree-sitter-bash.md` says
+how its tree is mapped onto this one's names, and
+`what-the-two-parsers-actually-give.md` measures the two against each other.
 
 The rest of this record is about parsing versus matching and not about which
 parser. The predecessor's failure, the glob hybrid, and the limit that a

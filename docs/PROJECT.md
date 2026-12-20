@@ -4,9 +4,10 @@ A `PreToolUse` hook for Claude Code that decides whether a proposed Bash command
 may run. It takes the tool call on stdin, parses the command the way a shell
 would, judges it against declared rules, and answers with a decision.
 
-**qwark is written in Go and stays in Go.** A rewrite in Rust with
-tree-sitter-bash was decided and is reversed; `docs/DECISIONS/go-because-of-os-root.md`
-says why. The shape of the new rule set is
+**The Go build is the one in service.** A rewrite in Rust on tree-sitter-bash
+stands beside it and replaces nothing yet:
+`docs/DECISIONS/rust-on-tree-sitter-bash.md` says why, how each form is mapped
+and where the two differ. The shape of the new rule set is
 `docs/PROPOSALS/a-tree-of-declared-commands.md` and
 `docs/PROPOSALS/the-format-for-phases-one-and-two.md`. Read those before
 building anything new here, and read this file for anything that runs now.
@@ -45,6 +46,8 @@ not the work itself.
     internal/reach/     blast-radius containment
     internal/repo/      which branch is checked out, without running git
     internal/audit/     the decision log, one JSON object per line
+    src/                the Rust build, the same parts under the same names
+    tests/qwark/        its tests, one module to a part
     rules/              the shipped rule set, in five files plus declarations
     install/            the settings fragment that registers the hook
     scripts/            what the gate needs and a jig cannot carry generically
@@ -61,9 +64,11 @@ The gate runs through `bolt`, a quality-gate runner that executes a named jig
 against a directory and writes a result file. It is a separate and unpublished
 project, so a clone with no siblings runs `go test ./...` and reviews the rest.
 
-Three jigs, all passing: common-quality, go-std-quality and secrets. The recipe
-reads each verdict out of `result.yaml` and fails on the first one that is not
-`true`, so a green line is a quoted artifact and not an exit status.
+Four jigs: common-quality, go-std-quality, rust-std-quality and secrets. After
+them both builds judge the rule cases, and `just compare` holds the Rust build
+to the Go one. Every part runs whatever the one before it said, and the recipe
+fails if any did. Each verdict is read out of `result.yaml`, so a green line is
+a quoted artifact and not an exit status.
 
 `just test`, `just coverage`, `just format-check`, `just build`, `just install`
 and `just leak-scan` run the pieces alone. `just --list` is the whole interface.

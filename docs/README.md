@@ -49,6 +49,12 @@ The reasoning that would otherwise survive only in a commit message.
 `the-leaking-bucket-has-no-honest-home-in-mode-one` ·
 `redis-with-lua-and-the-update-is-what-ticks`
 
+### The language and the parser
+
+`rust-on-tree-sitter-bash` ·
+`go-because-of-os-root`, overridden ·
+`what-the-two-parsers-actually-give`, overridden
+
 ### Running it
 
 `configuration-is-toml-and-fails-closed` ·
