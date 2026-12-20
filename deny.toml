@@ -1,0 +1,9 @@
+# `cargo deny check`, the licences task of the rust-std-quality jig.
+[licenses]
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+# This crate is not published, so it needs no licence of its own to pass.
+private = { ignore = true }
+
+# zoidberg is not on crates.io. It is used by the tests alone.
+[sources]
+allow-git = ["https://github.com/scriptedworld/zoidberg.git"]

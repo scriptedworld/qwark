@@ -1,0 +1,43 @@
+[package]
+name = "qwark"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The Go build is the one in service. This package sits beside it and its
+# binary stays under target/: no recipe copies it anywhere.
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+regex = "1.13"
+serde = { version = "1", features = ["derive"] }
+# No older than this: the releases before it carry RUSTSEC-2026-0649, -0650 and
+# -0659, and what it reads here is a payload its subject can shape.
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+sha2 = "0.11"
+toml = "1.2"
+# The grammar and its runtime decide what every command means, so both are
+# exact: a new version is a change of parser and is measured like one.
+tree-sitter = "=0.27.2"
+tree-sitter-bash = "=0.25.1"
+
+[dev-dependencies]
+zoidberg = { version = "0.1.0", git = "https://github.com/scriptedworld/zoidberg.git", rev = "ef2cf5dac32fa8605459f2b6168f0f3d242da250" }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+# With clippy.toml, the complexity limits the rust-std-quality jig holds.
+[lints.clippy]
+cognitive_complexity = "warn"
+excessive_nesting = "warn"
+too_many_arguments = "warn"
+too_many_lines = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# A panic unwinds so that the hook can turn it into a refusal.
+panic = "unwind"

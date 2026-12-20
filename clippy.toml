@@ -1,0 +1,12 @@
+# The thresholds of toolbox's rust-std-quality jig, so `just lint` holds the
+# same limits as the gate. The jig reads its own copy and not this one.
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 5
+too-many-lines-threshold = 60
+excessive-nesting-threshold = 4
+
+# qwark starts no program at all, and its tests start the built binary through
+# zoidberg's wrapper.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "start programs through zoidberg::proc" },
+]

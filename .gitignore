@@ -1,6 +1,7 @@
 # Build output and run artifacts.
 bin/
 coverage.out
+target/
 
 # bolt writes here; a run's artifacts belong to the run, not the repo. One
 # directory per run, stamped with when it started, so the pattern is `.bolt*`
@@ -45,6 +46,8 @@ example_graphs/
 # toolbox's `rust` set it left two links untracked, because adopting a set and
 # editing five .gitignore files are different acts and only the first is forced.
 bolt.*-quality.yaml
+bolt.*-gate.yaml
+bolt.requirements-directory.definitions.yaml
 bolt.secrets.yaml
 adapters/
 config/
