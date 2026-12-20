@@ -1,36 +1,69 @@
-# The Go half for qwark.
+# The Go and Rust halves for qwark, both held while both builds exist.
+#
+# Go is the build in service. The Rust one is beside it to be compared, its
+# binary stays under target/ and no recipe here copies it anywhere.
 #
 # bin/qwark is on PATH: `~/bin/qwark -> qwark/bin/qwark`. It is a PreToolUse
 # hook, so it runs on every Bash call in every live session, and removing it
 # changes what every agent on this machine may do; it does not merely degrade
 # one program. `clean` below therefore does not touch it. silo dd24c42.
 
-# everything: quality, tests, coverage, secrets
-checks:
-    @just _verdict common-quality
-    @just _verdict go-std-quality --definitions go-std-quality
-    @just leak-scan
-    @just rules-suite
+# Every part runs whatever the one before it said. Stopping at the first
+# failure would leave the Rust half unjudged whenever the Go half is red.
 
-# every shipped rule triggered by a case, every case given its verdict. Built
-# from source, so bin/qwark, which is the live gate, is never rebuilt by this.
-# The verdict is read out of the envelope, not the exit status.
+# everything: quality, tests, coverage, secrets, for both builds
+checks:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=0
+    just _verdict common-quality || failed=1
+    just _verdict go-std-quality --definitions go-std-quality || failed=1
+    just _verdict rust-std-quality || failed=1
+    just leak-scan || failed=1
+    just rules-suite || failed=1
+    just compare || failed=1
+    exit "$failed"
+
+# every shipped rule triggered by a case, every case given its verdict, by each
+# build. Built from source, so bin/qwark, which is the live gate, is never
+# rebuilt by this. The verdict is read out of the envelope, not the exit status.
+# The envelope is indented, so its own `success` is the one two spaces in.
 rules-suite:
     #!/usr/bin/env bash
     set -uo pipefail
     mkdir -p .ephemera
-    out=.ephemera/rules-suite.yaml
-    go run ./cmd/qwark cases rules/testdata > "$out"
-    if grep -q '^"success": *true' "$out"; then
-        echo "pass  rules-suite  $out"
-    else
-        echo "FAIL  rules-suite  $out" >&2
-        exit 1
-    fi
+    failed=0
+    judged() {
+        if grep -q '^  "success": true' "$2"; then
+            echo "pass  rules-suite $1  $2"
+        else
+            echo "FAIL  rules-suite $1  $2" >&2
+            failed=1
+        fi
+    }
+    go run ./cmd/qwark cases rules/testdata > .ephemera/rules-suite-go.json
+    judged go .ephemera/rules-suite-go.json
+    cargo run --quiet -- cases rules/testdata > .ephemera/rules-suite-rust.json
+    judged rust .ephemera/rules-suite-rust.json
+    exit "$failed"
 
-# the suite
+# both builds judge the shipped cases and the nasty commands, and agree.
+# Arguments go to the tool: --replay and --replay-rules add a log of real
+# commands, --plant RULE shows that a difference is seen.
+
+# the Rust build never looser than the Go one, every difference listed
+compare *flags:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CGO_ENABLED=0 go build -o target/compare/qwark-go ./cmd/qwark
+    cargo build --release --quiet
+    python3 scripts/compare-builds.py --old target/compare/qwark-go \
+        --new target/release/qwark --out target/compare {{ flags }}
+
+# the suites of both builds
 test:
     go test ./...
+    cargo test
 
 # Coverage is judged per file, and the entry point is measured by running it,
 # never excluded, which is hard rule 5. `go test -race` needs cgo, which is why
@@ -56,6 +89,7 @@ coverage:
     GOCOVERDIR="$dir" "$out/qwark" --help >/dev/null 2>&1 || true
     echo "entry point, measured by running it:"
     go tool covdata percent -i="$dir" | grep '/cmd/' || echo "  no entry-point data"
+    cargo llvm-cov --all-targets --fail-under-lines 80
 
 # gofmt exits 0 whatever it finds, so testing its output is what makes this a
 # gate and not a report.
@@ -71,13 +105,19 @@ format-check:
         exit 1
     fi
     echo "gofmt clean"
+    cargo fmt --check
 
 # formatting written
 format:
     gofmt -w .
     go mod tidy
+    cargo fmt
 
-# the binary, statically linked
+# clippy over every target, warnings refused
+lint:
+    cargo clippy --all-targets -- -D warnings
+
+# the Go binary, statically linked
 build:
     CGO_ENABLED=0 go build -o bin/qwark ./cmd/qwark
 
