@@ -144,6 +144,42 @@ fn more_than_one_command_is_refused_whatever_the_rules_say() {
     }
 }
 
+// COVERS FR-4.26 | regression
+#[test]
+fn a_call_doing_more_than_one_thing_is_refused_with_one_command_in_it() {
+    // Each holds a single program, and still does more than run it: a second
+    // statement, a join, or a substitution. Output to a file and input from one
+    // are not that.
+    for src in [
+        "((x=1)); rm a",
+        "A=1; rm a",
+        "rm a; A=1",
+        "export A=1; rm a",
+        "[[ -f a ]] && rm a",
+        "((x)) || rm a",
+        "rm a | ((x=1))",
+        "rm \"$(< f)\"",
+        "rm a <<E\n$(< f)\nE",
+    ] {
+        let outcome = judge(&set(&[allow_all()]), src);
+        assert_eq!(fired(&outcome), ["(engine) one command at a time"], "{src}");
+    }
+    for src in [
+        "rm a > f 2>&1",
+        "rm a < f",
+        "rm a >> f",
+        "rm a <<E\nbody $HOME\nE",
+        "rm a <<< b",
+        "A=1 rm a",
+    ] {
+        assert_eq!(
+            judge(&set(&[allow_all()]), src).action,
+            Action::Allow,
+            "{src}"
+        );
+    }
+}
+
 // COVERS FR-4.20 | negative
 #[test]
 fn a_form_with_no_command_in_it_is_refused() {

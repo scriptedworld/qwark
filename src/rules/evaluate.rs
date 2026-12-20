@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use super::subject::Subject;
 use super::{Action, Set};
 use crate::command::{Options, Simple, decompose, simples};
-use crate::shell::Parsed;
+use crate::shell::{Kind, Parsed};
 
 /// What is known besides the command. All of it comes from the call's payload,
 /// which the subject of the gate cannot set.
@@ -79,16 +79,11 @@ impl Set {
     pub fn evaluate(&self, parsed: &Parsed, context: &Context) -> Outcome {
         let found = simples(parsed);
         let [simple] = found.as_slice() else {
-            return Outcome {
-                action: Action::Block,
-                findings: vec![engine(
-                    "one command at a time",
-                    NOT_ONE_COMMAND,
-                    &parsed.src,
-                )],
-                tags: Vec::new(),
-            };
+            return more_than_one(parsed);
         };
+        if !does_one_thing(parsed) {
+            return more_than_one(parsed);
+        }
         // The rules come before the declaration check, because most of them
         // can answer without one and the refusal should say what they found.
         let facts = parsed.facts();
@@ -179,6 +174,38 @@ impl Set {
             ..engine(rule, reason, "")
         }
     }
+}
+
+/// The engine's refusal of a call doing more than one thing.
+fn more_than_one(parsed: &Parsed) -> Outcome {
+    Outcome {
+        action: Action::Block,
+        findings: vec![engine(
+            "one command at a time",
+            NOT_ONE_COMMAND,
+            &parsed.src,
+        )],
+        tags: Vec::new(),
+    }
+}
+
+/// Whether a call holding one program does nothing besides run it.
+///
+/// A statement with no program in it still counts as one, so `((x)); rm a` is
+/// two. A join is more than one thing whatever stands on either side, and so is
+/// a substitution, which takes what it holds from a process. Input from a file
+/// and output to one are not.
+fn does_one_thing(parsed: &Parsed) -> bool {
+    let top = parsed.file.children.iter();
+    let statements = top.filter(|n| n.kind == Kind::Stmt).count();
+    let mut joined = false;
+    parsed.file.walk(&mut |node, _| {
+        joined |= matches!(
+            node.kind,
+            Kind::BinaryCmd | Kind::CmdSubst | Kind::ProcSubst
+        );
+    });
+    statements == 1 && !joined
 }
 
 fn engine(rule: &str, reason: &str, cause: &str) -> Finding {
