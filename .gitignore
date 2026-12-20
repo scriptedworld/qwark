@@ -13,6 +13,9 @@ coverage.out
 # Session handoff. Ephemeral by design; state lives in the tracked documents.
 START_HERE.md
 
+# Worktrees kept inside the repository: an agent run in a tab works in one.
+.worktrees/
+
 # Parse trees of real commands, one directory each, rendered from the decisions
 # log at ~/.local/state/qwark/decisions.jsonl. They are generated, not authored,
 # and come to half a megabyte of SVG, so they are regenerated instead of stored:
