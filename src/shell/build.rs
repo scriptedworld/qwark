@@ -155,6 +155,13 @@ impl Build<'_> {
         if statement.marks.negated {
             return Err(Stop::new(statement.start, "`!` after a keyword"));
         }
+        // An option of `time` that is still here, split over lines or after
+        // another, would be taken for the name of the command it times.
+        let timed = self.settled.src[statement.start..].replace("\\\n", "");
+        let first = timed.split([' ', '\t', '\n']).next();
+        if prefix.kind == Kind::TimeClause && matches!(first, Some("-p" | "--")) {
+            return Err(Stop::new(statement.start, "an option of `time`"));
+        }
         let mut clause = Node::new(prefix.kind, prefix.start, statement.end);
         if let Some((start, end)) = prefix.name {
             clause.children.push(self.plain_word(start, end)?);

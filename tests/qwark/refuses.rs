@@ -444,3 +444,35 @@ fn an_escaped_quote_does_not_move_where_a_string_ends() {
         }
     }
 }
+
+// COVERS FR-4.26 | regression
+#[test]
+fn a_here_document_ends_where_bash_ends_it() {
+    // In an unquoted body Bash joins a continued line to the next before it
+    // looks for the end, so each of these ends somewhere other than at the
+    // first line that reads as the marker. What follows would go unjudged.
+    for src in [
+        "cat <<E\nE\\\n\nrm x\nE",
+        "cat <<E1\nE\\\n1\nrm x\nE1",
+        "cat <<-E1\n\tE\\\n1\nrm x\nE1",
+        "cat <<-E1\n\tE\\\n\t1\nrm x\nE1",
+        "cat <<A1 <<B\nA\\\n1\nB\nrm x\nA1\nB",
+        "cat <<E\nx\\\nE\n: '\nE\nrm x\n'",
+    ] {
+        refused(src);
+    }
+    // Quoted, nothing is joined. An escaped backslash continues nothing.
+    holds("cat <<'E'\nx\\\nE\nrm x", &[&["cat"], &["rm", "x"]]);
+    holds("cat <<E\nx\\\\\nE\nrm x", &[&["cat"], &["rm", "x"]]);
+    holds("cat <<E\nx\\\ny\nE\nrm x", &[&["cat"], &["rm", "x"]]);
+}
+
+// COVERS FR-2.8 | regression
+#[test]
+fn an_option_of_time_is_not_the_command_it_times() {
+    for src in ["time -\\\np rm x", "time -- rm x", "time -p -- rm x"] {
+        refused(src);
+    }
+    holds("time -p rm x", &[&["rm", "x"]]);
+    holds("time rm -- x", &[&["rm", "--", "x"]]);
+}

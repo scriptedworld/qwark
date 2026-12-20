@@ -1,8 +1,8 @@
 # Go, because of `os.Root`
 
-**Overridden by `rust-on-tree-sitter-bash.md`.** qwark is rewritten in Rust on
-tree-sitter-bash. The Go build described here is still the one in service, and
-this record stays for the reasons it gives.
+**Overridden by `rust-on-tree-sitter-bash.md`.** qwark is written in Rust on
+tree-sitter-bash, and the Go source described here is gone. This record stays for
+the reasons it gives.
 
 qwark is written in Go and stays in Go. The estate's other tools are Rust and
 Python, and bolt was moved off Go deliberately, so this is a choice and not a

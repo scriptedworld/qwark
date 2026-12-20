@@ -21,11 +21,9 @@ which is measured, not exempted. There are 145 requirement rows, five of them
 retired, so 140 live; 17 have no test and every one of those is an open
 question. The traceability task reports 119 of 119 held to coverage.
 
-    bolt --definitions go-std-quality go-std-quality .
-    bolt common-quality .
+    just checks
 
-Those two commands produce the figures above. The older `bolt -c a -c b` form
-no longer exists.
+That runs the common, Rust and secrets jigs and the shipped rule cases.
 
 Count the requirements independently with
 `grep -oE 'FR-[0-9]+\.[0-9]+[a-z]?' REQUIREMENTS.md | sort -u | wc -l`. bolt's

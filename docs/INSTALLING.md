@@ -5,11 +5,12 @@ set, register the hook, and know how to get out again.
 
 ## Build
 
-    go build -o bin/qwark ./cmd/qwark
+    cargo build --release --locked
 
-`just build` does the same with `CGO_ENABLED=0`, and `just install` puts the
-binary where the registration expects it. It compares bytes, not timestamps, so
-a second run reports it current instead of rewriting it.
+`just build` does the same, and `just install` puts the binary where the
+registration expects it. It tries the new binary on one command first, and
+compares bytes, not timestamps, so a second run reports it current instead of
+rewriting it.
 
 **Rewriting that binary changes what a live session may do**, immediately and
 with no restart, because it is the program every Bash call is already passing
@@ -61,7 +62,7 @@ exit 2 blocks.
 
 So a qwark that segfaults, is killed for running out of memory, or exits 1 the
 way a Unix program usually reports failure, lets the command through. qwark
-recovers from its own panics and runs in a single goroutine so that it can, and
+recovers from its own panics and runs in a single thread so that it can, and
 every path through the hook ends in a decision or in exit 2. What it cannot
 catch from inside its own process is what the shell wrapper is for.
 

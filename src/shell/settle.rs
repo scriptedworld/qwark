@@ -297,7 +297,7 @@ impl Settled<'_> {
         for &(at, op) in ops.iter().take_while(|(at, _)| *at < line) {
             let delimiter = delimiter(&self.text, at + op.len())?;
             let strip = op == "<<-";
-            let last = closing_line(&self.text, body, &delimiter.value, strip);
+            let last = closing_line(&self.text, body, &delimiter, strip)?;
             let last = last.ok_or_else(|| unclosed(at))?;
             self.blank_out(body, last.1);
             self.text.replace_range(at..=at, "<");
@@ -358,20 +358,44 @@ fn delimiter(text: &str, from: usize) -> Read<Delimiter> {
 }
 
 /// The first line at or after `from` that is the delimiter and nothing else.
-fn closing_line(text: &str, from: usize, value: &str, strip: bool) -> Option<(usize, usize)> {
+///
+/// In an unquoted body the shell joins a continued line to the next before it
+/// looks. Where that could make a delimiter, or unmake one, the body is refused:
+/// what follows it would otherwise be taken for text, or text for what follows.
+fn closing_line(
+    text: &str,
+    from: usize,
+    delimiter: &Delimiter,
+    strip: bool,
+) -> Read<Option<(usize, usize)>> {
     let mut start = from;
-    for line in text.get(from..)?.split('\n') {
+    // The lines continued so far, as the shell would have joined them.
+    let mut joined: Option<String> = None;
+    for line in text.get(from..).unwrap_or_default().split('\n') {
         let bare = if strip {
             line.trim_start_matches('\t')
         } else {
             line
         };
-        if bare == value {
-            return Some((start, start + line.len()));
+        let slashes = line.bytes().rev().take_while(|b| *b == b'\\').count();
+        let continued = !delimiter.quoted && slashes % 2 == 1;
+        let (whole, is_joined) = match joined.take() {
+            Some(before) => (before + bare, true),
+            None => (bare.to_owned(), false),
+        };
+        let closes = bare == delimiter.value || whole == delimiter.value;
+        if closes && is_joined {
+            return Err(Stop::new(start, "a here-document ended by a joined line"));
+        }
+        if closes {
+            return Ok(Some((start, start + line.len())));
+        }
+        if continued {
+            joined = Some(whole[..whole.len() - 1].to_owned());
         }
         start += line.len() + 1;
     }
-    None
+    Ok(None)
 }
 
 /// Refuses a tree with anything in it the grammar was unsure of, and text no

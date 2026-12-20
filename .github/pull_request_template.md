@@ -4,7 +4,7 @@ One concern per pull request, and the subject line says which.
 
 ## How it was checked
 
-    go test ./...
+    cargo test
 
 Paste what that printed. If the change touches the rules, also paste the
 `qwark judge` output for a command the rule should refuse and one it should not,
